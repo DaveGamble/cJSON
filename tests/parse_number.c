@@ -108,6 +108,27 @@ static void parse_number_should_parse_negative_reals(void)
     assert_parse_number("-123e-128", 0, -123e-128);
 }
 
+static void parse_number_should_keep_sign_of_negative_zero(void)
+{
+    parse_buffer buffer = { 0, 0, 0, 0, { 0, 0, 0 } };
+    double negative_zero = -0.0;
+    buffer.content = (const unsigned char*)"-0";
+    buffer.length = strlen("-0") + sizeof("");
+    buffer.hooks = global_hooks;
+    TEST_ASSERT_TRUE(parse_number(item, &buffer));
+    TEST_ASSERT_EQUAL_MEMORY(&negative_zero, &item->valuedouble, sizeof(double));
+}
+
+static void parse_number_should_parse_integers_around_fast_path_limits(void)
+{
+    assert_parse_number("007", 7, 7.0);
+    assert_parse_number("999999999999999", INT_MAX, 999999999999999.0);
+    assert_parse_number("-999999999999999", INT_MIN, -999999999999999.0);
+    assert_parse_number("1000000000000000", INT_MAX, 1000000000000000.0);
+    assert_parse_number("2147483648", INT_MAX, 2147483648.0);
+    assert_parse_number("-2147483649", INT_MIN, -2147483649.0);
+}
+
 static void parse_number_should_parse_big_numbers(void)
 {
     assert_parse_big_number("9999999999999999999999999999999999999999999999912345678901234567");
@@ -125,6 +146,8 @@ int CJSON_CDECL main(void)
     RUN_TEST(parse_number_should_parse_positive_integers);
     RUN_TEST(parse_number_should_parse_positive_reals);
     RUN_TEST(parse_number_should_parse_negative_reals);
+    RUN_TEST(parse_number_should_keep_sign_of_negative_zero);
+    RUN_TEST(parse_number_should_parse_integers_around_fast_path_limits);
     RUN_TEST(parse_number_should_parse_big_numbers);
     return UNITY_END();
 }
