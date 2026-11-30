@@ -303,6 +303,59 @@ typedef struct
 /* get a pointer to the buffer at the position */
 #define buffer_at_offset(buffer) ((buffer)->content + (buffer)->offset)
 
+/* Fast path for plain integer tokens: an optional '-' followed by 1 to 15 digits.
+ * Such values are below 2^53, so accumulating the digits in a double is exact and a
+ * correctly rounded strtod would return the same value. Avoids malloc, strtod and free.
+ * Returns false, without changing anything, for any other token. */
+static cJSON_bool parse_integer_fast_path(cJSON * const item, parse_buffer * const input_buffer, size_t number_string_length)
+{
+    const unsigned char *token = buffer_at_offset(input_buffer);
+    size_t sign_length = 0;
+    size_t digit_count = 0;
+    double value = 0.0;
+    double number = 0.0;
+    size_t index;
+
+    if (number_string_length == 0)
+    {
+        return false;
+    }
+    sign_length = (token[0] == '-') ? 1 : 0;
+    digit_count = number_string_length - sign_length;
+    if ((digit_count < 1) || (digit_count > 15))
+    {
+        return false;
+    }
+    for (index = sign_length; index < number_string_length; index++)
+    {
+        unsigned int digit = (unsigned int)(token[index] - '0');
+        if (digit > 9)
+        {
+            return false;
+        }
+        /* exact: every intermediate value has at most 15 digits, so it is below 2^53 */
+        value = value * 10.0 + (double)digit;
+    }
+
+    number = sign_length ? -value : value;
+    item->valuedouble = number;
+    if (number >= INT_MAX)
+    {
+        item->valueint = INT_MAX;
+    }
+    else if (number <= (double)INT_MIN)
+    {
+        item->valueint = INT_MIN;
+    }
+    else
+    {
+        item->valueint = (int)number;
+    }
+    item->type = cJSON_Number;
+    input_buffer->offset += number_string_length;
+    return true;
+}
+
 /* Parse the input text to generate a number, and populate the result into item. */
 static cJSON_bool parse_number(cJSON * const item, parse_buffer * const input_buffer)
 {
@@ -353,6 +406,11 @@ static cJSON_bool parse_number(cJSON * const item, parse_buffer * const input_bu
         }
     }
 loop_end:
+    /* Fast path for plain integers; any other token takes the generic path below */
+    if (!has_decimal_point && parse_integer_fast_path(item, input_buffer, number_string_length))
+    {
+        return true;
+    }
     /* malloc for temporary buffer, add 1 for '\0' */
     number_c_string = (unsigned char *) input_buffer->hooks.allocate(number_string_length + 1);
     if (number_c_string == NULL)
@@ -592,6 +650,44 @@ static cJSON_bool compare_double(double a, double b)
     return (fabs(a - b) <= maxVal * DBL_EPSILON);
 }
 
+/* Fast integer-to-string conversion. Produces exactly the same bytes and length as sprintf("%d") for every int. */
+static const char cjson_digit_pairs[201] =
+    "00010203040506070809101112131415161718192021222324252627282930313233343536373839"
+    "40414243444546474849505152535455565758596061626364656667686970717273747576777879"
+    "8081828384858687888990919293949596979899";
+static int cjson_fast_i32toa(char *out, int value)
+{
+    /* a decimal digit carries more than 3 bits, so bits/3 + 1 digits plus a sign always fit */
+    char digits[(sizeof(int) * CHAR_BIT) / 3 + 3];
+    char *start = digits + sizeof(digits);
+    unsigned int magnitude = (value < 0) ? 0u - (unsigned int)value : (unsigned int)value;
+    int length;
+    while (magnitude >= 100)
+    {
+        unsigned int pair = (magnitude % 100) * 2;
+        magnitude /= 100;
+        *--start = cjson_digit_pairs[pair + 1];
+        *--start = cjson_digit_pairs[pair];
+    }
+    if (magnitude >= 10)
+    {
+        *--start = cjson_digit_pairs[magnitude * 2 + 1];
+        *--start = cjson_digit_pairs[magnitude * 2];
+    }
+    else
+    {
+        *--start = (char)('0' + magnitude);
+    }
+    if (value < 0)
+    {
+        *--start = '-';
+    }
+    length = (int)(digits + sizeof(digits) - start);
+    memcpy(out, start, (size_t)length);
+    out[length] = '\0';
+    return length;
+}
+
 /* Render the number nicely from the given item into a string. */
 static cJSON_bool print_number(const cJSON * const item, printbuffer * const output_buffer)
 {
@@ -615,7 +711,7 @@ static cJSON_bool print_number(const cJSON * const item, printbuffer * const out
     }
     else if(d == (double)item->valueint)
     {
-        length = sprintf((char*)number_buffer, "%d", item->valueint);
+        length = cjson_fast_i32toa((char*)number_buffer, item->valueint);
     }
     else
     {

@@ -81,6 +81,20 @@ static void print_number_should_print_positive_integers(void)
     assert_print_number("2147483647", 2147483647.0);
 }
 
+static void print_number_should_print_integers_at_digit_boundaries(void)
+{
+    assert_print_number("9", 9.0);
+    assert_print_number("10", 10.0);
+    assert_print_number("99", 99.0);
+    assert_print_number("100", 100.0);
+    assert_print_number("-9", -9.0);
+    assert_print_number("-10", -10.0);
+    assert_print_number("999999999", 999999999.0);
+    assert_print_number("1000000000", 1000000000.0);
+    assert_print_number("-1000000000", -1000000000.0);
+    assert_print_number("-2147483647", -2147483647.0);
+}
+
 static void print_number_should_print_positive_reals(void)
 {
     assert_print_number("0.123", 0.123);
@@ -117,6 +131,7 @@ int CJSON_CDECL main(void)
     RUN_TEST(print_number_should_print_zero);
     RUN_TEST(print_number_should_print_negative_integers);
     RUN_TEST(print_number_should_print_positive_integers);
+    RUN_TEST(print_number_should_print_integers_at_digit_boundaries);
     RUN_TEST(print_number_should_print_positive_reals);
     RUN_TEST(print_number_should_print_negative_reals);
     RUN_TEST(print_number_should_print_non_number);
