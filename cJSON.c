@@ -319,6 +319,26 @@ static cJSON_bool parse_number(cJSON * const item, parse_buffer * const input_bu
         return false;
     }
 
+    /* reject leading zeros per RFC 8259 */
+    {
+        size_t first_digit_index = 0;
+        if (can_access_at_index(input_buffer, 0) && (buffer_at_offset(input_buffer)[0] == '-'))
+        {
+            first_digit_index = 1;
+        }
+
+        if (can_access_at_index(input_buffer, first_digit_index)
+            && (buffer_at_offset(input_buffer)[first_digit_index] == '0')
+            && can_access_at_index(input_buffer, first_digit_index + 1))
+        {
+            unsigned char next_char = buffer_at_offset(input_buffer)[first_digit_index + 1];
+            if ((next_char >= '0') && (next_char <= '9'))
+            {
+                return false;
+            }
+        }
+    }
+
     /* copy the number into a temporary buffer and replace '.' with the decimal point
      * of the current locale (for strtod)
      * This also takes care of '\0' not necessarily being available for marking the end of the input */
