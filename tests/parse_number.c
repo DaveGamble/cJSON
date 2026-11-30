@@ -30,6 +30,27 @@
 
 static cJSON item[1];
 
+static void assert_parse_number_fails(const char *string)
+{
+    parse_buffer buffer = { 0, 0, 0, 0, { 0, 0, 0 } };
+    buffer.content = (const unsigned char*)string;
+    buffer.length = strlen(string) + sizeof("");
+    buffer.hooks = global_hooks;
+
+    TEST_ASSERT_FALSE(parse_number(item, &buffer));
+}
+
+static void parse_number_should_not_parse_leading_zeros(void)
+{
+    assert_parse_number_fails("00");
+    assert_parse_number_fails("000000");
+    assert_parse_number_fails("01");
+    assert_parse_number_fails("-00");
+    assert_parse_number_fails("-01");
+    assert_parse_number_fails("01.5");
+    assert_parse_number_fails("-01e2");
+}
+
 static void assert_is_number(cJSON *number_item)
 {
     TEST_ASSERT_NOT_NULL_MESSAGE(number_item, "Item is NULL.");
@@ -126,5 +147,6 @@ int CJSON_CDECL main(void)
     RUN_TEST(parse_number_should_parse_positive_reals);
     RUN_TEST(parse_number_should_parse_negative_reals);
     RUN_TEST(parse_number_should_parse_big_numbers);
+    RUN_TEST(parse_number_should_not_parse_leading_zeros);
     return UNITY_END();
 }
