@@ -189,6 +189,74 @@ static void cjson_compare_should_compare_objects(void)
                 false))
 }
 
+
+/* Build a chain of nested objects {"a":{"a":{"a": <leaf> }}} of the given
+ * depth. Used to exercise cJSON_Compare() on deeply nested input. */
+static cJSON *build_nested_object(size_t depth, cJSON *leaf)
+{
+    cJSON *current = leaf;
+    size_t i = 0;
+    for (i = 0; i < depth; i++)
+    {
+        cJSON *parent = cJSON_CreateObject();
+        TEST_ASSERT_NOT_NULL(parent);
+        cJSON_AddItemToObject(parent, "a", current);
+        current = parent;
+    }
+    return current;
+}
+
+/* Regression test for CVE-2026-67216: comparing structurally equal, deeply
+ * nested objects must not take exponential time. Before the fix cJSON_Compare()
+ * recursed into every shared subtree twice per level, so a tree this deep would
+ * never finish; afterwards each subtree is visited once and this returns
+ * immediately. The depth is chosen so that the pre-fix behaviour cannot
+ * complete, which makes the test itself the proof the fix is present. */
+static void cjson_compare_should_not_be_exponential_on_deep_objects(void)
+{
+    const size_t depth = 1000;
+
+    /* two independent, structurally identical deep trees -> equal */
+    cJSON *a = build_nested_object(depth, cJSON_CreateNumber(1));
+    cJSON *b = build_nested_object(depth, cJSON_CreateNumber(1));
+    TEST_ASSERT_NOT_NULL(a);
+    TEST_ASSERT_NOT_NULL(b);
+    TEST_ASSERT_TRUE(cJSON_Compare(a, b, true));
+    TEST_ASSERT_TRUE(cJSON_Compare(a, b, false));
+    cJSON_Delete(a);
+    cJSON_Delete(b);
+
+    /* differing leaf deep down -> not equal (forward pass still catches it) */
+    a = build_nested_object(depth, cJSON_CreateNumber(1));
+    b = build_nested_object(depth, cJSON_CreateNumber(2));
+    TEST_ASSERT_NOT_NULL(a);
+    TEST_ASSERT_NOT_NULL(b);
+    TEST_ASSERT_FALSE(cJSON_Compare(a, b, true));
+    cJSON_Delete(a);
+    cJSON_Delete(b);
+
+    /* b has an extra key the deep innermost object of a lacks -> not equal
+     * (reverse-direction presence check still rejects the subset case) */
+    a = build_nested_object(depth, cJSON_CreateObject());
+    b = build_nested_object(depth, cJSON_CreateObject());
+    TEST_ASSERT_NOT_NULL(a);
+    TEST_ASSERT_NOT_NULL(b);
+    {
+        cJSON *innermost_b = b;
+        size_t i = 0;
+        for (i = 0; i < depth; i++)
+        {
+            innermost_b = cJSON_GetObjectItemCaseSensitive(innermost_b, "a");
+            TEST_ASSERT_NOT_NULL(innermost_b);
+        }
+        cJSON_AddItemToObject(innermost_b, "extra", cJSON_CreateNumber(1));
+    }
+    TEST_ASSERT_FALSE(cJSON_Compare(a, b, true));
+    TEST_ASSERT_FALSE(cJSON_Compare(a, b, false));
+    cJSON_Delete(a);
+    cJSON_Delete(b);
+}
+
 int CJSON_CDECL main(void)
 {
     UNITY_BEGIN();
@@ -203,6 +271,7 @@ int CJSON_CDECL main(void)
     RUN_TEST(cjson_compare_should_compare_raw);
     RUN_TEST(cjson_compare_should_compare_arrays);
     RUN_TEST(cjson_compare_should_compare_objects);
+    RUN_TEST(cjson_compare_should_not_be_exponential_on_deep_objects);
 
     return UNITY_END();
 }

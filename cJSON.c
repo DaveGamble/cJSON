@@ -3170,17 +3170,15 @@ CJSON_PUBLIC(cJSON_bool) cJSON_Compare(const cJSON * const a, const cJSON * cons
                 }
             }
 
-            /* doing this twice, once on a and b to prevent true comparison if a subset of b
-             * TODO: Do this the proper way, this is just a fix for now */
+            /* Check that b has no keys absent from a. a's keys were already
+             * deep-compared against b above, so here a presence check is
+             * enough. Recursively comparing again in this direction would
+             * compare every shared subtree twice per level, making the
+             * runtime exponential in the nesting depth (CVE-2026-67216). */
             cJSON_ArrayForEach(b_element, b)
             {
                 a_element = get_object_item(a, b_element->string, case_sensitive);
                 if (a_element == NULL)
-                {
-                    return false;
-                }
-
-                if (!cJSON_Compare(b_element, a_element, case_sensitive))
                 {
                     return false;
                 }
