@@ -1392,6 +1392,15 @@ CJSON_PUBLIC(cJSON *) cJSONUtils_MergePatchCaseSensitive(cJSON *target, const cJ
     return merge_patch(target, patch, true);
 }
 
+/* members without a key can't be represented in a merge patch, so drop them */
+static void add_to_merge_patch(cJSON * const patch, const char * const key, cJSON * const item)
+{
+    if (!cJSON_AddItemToObject(patch, key, item))
+    {
+        cJSON_Delete(item);
+    }
+}
+
 static cJSON *generate_merge_patch(cJSON * const from, cJSON * const to, const cJSON_bool case_sensitive)
 {
     cJSON *from_child = NULL;
@@ -1424,7 +1433,7 @@ static cJSON *generate_merge_patch(cJSON * const from, cJSON * const to, const c
         {
             if (to_child != NULL)
             {
-                diff = strcmp(from_child->string, to_child->string);
+                diff = compare_strings((unsigned char*)from_child->string, (unsigned char*)to_child->string, case_sensitive);
             }
             else
             {
@@ -1439,14 +1448,14 @@ static cJSON *generate_merge_patch(cJSON * const from, cJSON * const to, const c
         if (diff < 0)
         {
             /* from has a value that to doesn't have -> remove */
-            cJSON_AddItemToObject(patch, from_child->string, cJSON_CreateNull());
+            add_to_merge_patch(patch, from_child->string, cJSON_CreateNull());
 
             from_child = from_child->next;
         }
         else if (diff > 0)
         {
             /* to has a value that from doesn't have -> add to patch */
-            cJSON_AddItemToObject(patch, to_child->string, cJSON_Duplicate(to_child, 1));
+            add_to_merge_patch(patch, to_child->string, cJSON_Duplicate(to_child, 1));
 
             to_child = to_child->next;
         }
@@ -1456,7 +1465,7 @@ static cJSON *generate_merge_patch(cJSON * const from, cJSON * const to, const c
             if (!compare_json(from_child, to_child, case_sensitive))
             {
                 /* not identical --> generate a patch */
-                cJSON_AddItemToObject(patch, to_child->string, cJSONUtils_GenerateMergePatch(from_child, to_child));
+                add_to_merge_patch(patch, to_child->string, cJSONUtils_GenerateMergePatch(from_child, to_child));
             }
 
             /* next key in the object */

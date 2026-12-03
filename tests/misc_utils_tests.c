@@ -70,11 +70,41 @@ static void cjson_utils_functions_shouldnt_crash_with_null_pointers(void)
     cJSON_Delete(item);
 }
 
+static void cjson_utils_generate_merge_patch_should_not_crash_on_keyless_members(void)
+{
+    cJSON *from = cJSON_CreateObject();
+    cJSON *to = cJSON_CreateObject();
+    cJSON *patch = NULL;
+    TEST_ASSERT_NOT_NULL(from);
+    TEST_ASSERT_NOT_NULL(to);
+
+    /* cJSON_AddItemToArray doesn't set a key, so these members have string == NULL */
+    TEST_ASSERT_TRUE(cJSON_AddItemToArray(from, cJSON_CreateString("a")));
+    TEST_ASSERT_TRUE(cJSON_AddItemToArray(to, cJSON_CreateString("b")));
+    TEST_ASSERT_NOT_NULL(cJSON_AddStringToObject(to, "key", "value"));
+
+    patch = cJSONUtils_GenerateMergePatch(from, to);
+    TEST_ASSERT_NOT_NULL(patch);
+    TEST_ASSERT_EQUAL_STRING("value", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(patch, "key")));
+    TEST_ASSERT_EQUAL_INT(1, cJSON_GetArraySize(patch));
+    cJSON_Delete(patch);
+
+    patch = cJSONUtils_GenerateMergePatchCaseSensitive(from, to);
+    TEST_ASSERT_NOT_NULL(patch);
+    TEST_ASSERT_EQUAL_STRING("value", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(patch, "key")));
+    TEST_ASSERT_EQUAL_INT(1, cJSON_GetArraySize(patch));
+    cJSON_Delete(patch);
+
+    cJSON_Delete(from);
+    cJSON_Delete(to);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
 
     RUN_TEST(cjson_utils_functions_shouldnt_crash_with_null_pointers);
+    RUN_TEST(cjson_utils_generate_merge_patch_should_not_crash_on_keyless_members);
 
     return UNITY_END();
 }
