@@ -1339,6 +1339,22 @@ static cJSON *merge_patch(cJSON *target, const cJSON * const patch, const cJSON_
         target = cJSON_CreateObject();
     }
 
+    if (target == patch)
+    {
+        cJSON *patch_copy = cJSON_Duplicate(patch, 1);
+        cJSON *result = NULL;
+
+        if (patch_copy == NULL)
+        {
+            cJSON_Delete(target);
+            return NULL;
+        }
+
+        result = merge_patch(target, patch_copy, case_sensitive);
+        cJSON_Delete(patch_copy);
+        return result;
+    }
+
     patch_child = patch->child;
     while (patch_child != NULL)
     {
