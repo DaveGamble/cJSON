@@ -222,6 +222,40 @@ static void merge_patch_should_not_read_freed_memory_when_patch_is_subtree(void)
     cJSON_Delete(result);
 }
 
+static void merge_patch_self_merge(void)
+{
+    cJSON *doc = NULL;
+    cJSON *result = NULL;
+    char *after = NULL;
+
+    doc = cJSON_Parse("{\"a\":\"x\"}");
+    TEST_ASSERT_NOT_NULL(doc);
+    result = cJSONUtils_MergePatch(doc, doc);
+    TEST_ASSERT_NOT_NULL(result);
+    after = cJSON_PrintUnformatted(result);
+    TEST_ASSERT_EQUAL_STRING("{\"a\":\"x\"}", after);
+    free(after);
+    cJSON_Delete(result);
+
+    doc = cJSON_Parse("{\"a\":\"x\",\"b\":null}");
+    TEST_ASSERT_NOT_NULL(doc);
+    result = cJSONUtils_MergePatch(doc, doc);
+    TEST_ASSERT_NOT_NULL(result);
+    after = cJSON_PrintUnformatted(result);
+    TEST_ASSERT_EQUAL_STRING("{\"a\":\"x\"}", after);
+    free(after);
+    cJSON_Delete(result);
+
+    doc = cJSON_Parse("{\"a\":{\"b\":1},\"c\":[1,2]}");
+    TEST_ASSERT_NOT_NULL(doc);
+    result = cJSONUtils_MergePatchCaseSensitive(doc, doc);
+    TEST_ASSERT_NOT_NULL(result);
+    after = cJSON_PrintUnformatted(result);
+    TEST_ASSERT_EQUAL_STRING("{\"a\":{\"b\":1},\"c\":[1,2]}", after);
+    free(after);
+    cJSON_Delete(result);
+}
+
 static void generate_merge_tests(void)
 {
     size_t i = 0;
@@ -253,6 +287,7 @@ int main(void)
     RUN_TEST(sort_tests);
     RUN_TEST(merge_tests);
     RUN_TEST(merge_patch_should_not_read_freed_memory_when_patch_is_subtree);
+    RUN_TEST(merge_patch_self_merge);
     RUN_TEST(generate_merge_tests);
 
     return UNITY_END();
