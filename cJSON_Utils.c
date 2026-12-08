@@ -882,6 +882,75 @@ static int apply_patch(cJSON *object, const cJSON *patch, const cJSON_bool case_
             status = 0;
             goto cleanup;
         }
+
+        if ((opcode == MOVE) || (opcode == COPY))
+        {
+            cJSON *from = get_object_item(patch, "from", case_sensitive);
+            if ((!cJSON_IsString(from)) || (from->valuestring == NULL))
+            {
+                /* missing "from" for copy/move. */
+                status = 4;
+                goto cleanup;
+            }
+
+            if (from->valuestring[0] == '\0')
+            {
+                if (object == NULL)
+                {
+                    status = 5;
+                    goto cleanup;
+                }
+
+                /* moving or copying root onto itself is a valid no-op */
+                status = 0;
+                goto cleanup;
+            }
+
+            if (opcode == MOVE)
+            {
+                value = detach_path(object, (unsigned char*)from->valuestring, case_sensitive);
+            }
+            else
+            {
+                value = get_item_from_pointer(object, from->valuestring, case_sensitive);
+            }
+            if (value == NULL)
+            {
+                /* missing "from" for copy/move. */
+                status = 5;
+                goto cleanup;
+            }
+            if (opcode == COPY)
+            {
+                value = cJSON_Duplicate(value, 1);
+                if (value == NULL)
+                {
+                    /* out of memory for copy/move. */
+                    status = 6;
+                    goto cleanup;
+                }
+            }
+
+            overwrite_item(object, *value);
+
+            /* delete the shell node whose contents were moved into object */
+            cJSON_free(value);
+            value = NULL;
+
+            /* root object has no key name */
+            if (object->string != NULL)
+            {
+                if (!(object->type & cJSON_StringIsConst))
+                {
+                    cJSON_free(object->string);
+                }
+                object->string = NULL;
+                object->type &= ~cJSON_StringIsConst;
+            }
+
+            status = 0;
+            goto cleanup;
+        }
     }
 
     if ((opcode == REMOVE) || (opcode == REPLACE))
