@@ -302,7 +302,7 @@ static cJSON *get_item_from_pointer(cJSON * const object, const char * pointer, 
 {
     cJSON *current_element = object;
 
-    if (pointer == NULL)
+    if ((pointer == NULL) || ((pointer[0] != '\0') && (pointer[0] != '/')))
     {
         return NULL;
     }

@@ -70,11 +70,60 @@ static void cjson_utils_functions_shouldnt_crash_with_null_pointers(void)
     cJSON_Delete(item);
 }
 
+static void json_pointer_should_reject_missing_leading_slash(void)
+{
+    cJSON *root = NULL;
+    cJSON *patch = NULL;
+    cJSON *expected = NULL;
+
+    root = cJSON_Parse("{\"foo\": 1, \"bar\": 2}");
+    TEST_ASSERT_NOT_NULL(root);
+
+    /* Empty pointer resolves to root per RFC 6901 */
+    TEST_ASSERT_EQUAL_PTR(root, cJSONUtils_GetPointer(root, ""));
+    TEST_ASSERT_EQUAL_PTR(root, cJSONUtils_GetPointerCaseSensitive(root, ""));
+
+    /* Non-empty pointers without a leading '/' must be rejected */
+    TEST_ASSERT_NULL(cJSONUtils_GetPointer(root, "foo"));
+    TEST_ASSERT_NULL(cJSONUtils_GetPointerCaseSensitive(root, "foo"));
+    TEST_ASSERT_NULL(cJSONUtils_GetPointer(root, "foo/bar"));
+    TEST_ASSERT_NULL(cJSONUtils_GetPointerCaseSensitive(root, "foo/bar"));
+
+    /* JSON Patch operations with malformed paths must fail and not mutate root */
+    patch = cJSON_Parse("[{\"op\": \"remove\", \"path\": \"ignored/bar\"}]");
+    TEST_ASSERT_NOT_NULL(patch);
+    TEST_ASSERT_NOT_EQUAL(0, cJSONUtils_ApplyPatches(root, patch));
+    cJSON_Delete(patch);
+
+    patch = cJSON_Parse("[{\"op\": \"add\", \"path\": \"ignored/baz\", \"value\": 3}]");
+    TEST_ASSERT_NOT_NULL(patch);
+    TEST_ASSERT_NOT_EQUAL(0, cJSONUtils_ApplyPatches(root, patch));
+    cJSON_Delete(patch);
+
+    patch = cJSON_Parse("[{\"op\": \"test\", \"path\": \"invalid\", \"value\": {\"foo\": 1, \"bar\": 2}}]");
+    TEST_ASSERT_NOT_NULL(patch);
+    TEST_ASSERT_NOT_EQUAL(0, cJSONUtils_ApplyPatches(root, patch));
+    cJSON_Delete(patch);
+
+    patch = cJSON_Parse("[{\"op\": \"copy\", \"from\": \"invalid\", \"path\": \"/copied\"}]");
+    TEST_ASSERT_NOT_NULL(patch);
+    TEST_ASSERT_NOT_EQUAL(0, cJSONUtils_ApplyPatches(root, patch));
+    cJSON_Delete(patch);
+
+    expected = cJSON_Parse("{\"foo\": 1, \"bar\": 2}");
+    TEST_ASSERT_NOT_NULL(expected);
+    TEST_ASSERT_TRUE(cJSON_Compare(root, expected, true));
+
+    cJSON_Delete(expected);
+    cJSON_Delete(root);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
 
     RUN_TEST(cjson_utils_functions_shouldnt_crash_with_null_pointers);
+    RUN_TEST(json_pointer_should_reject_missing_leading_slash);
 
     return UNITY_END();
 }
