@@ -70,11 +70,73 @@ static void cjson_utils_functions_shouldnt_crash_with_null_pointers(void)
     cJSON_Delete(item);
 }
 
+static void cjson_utils_apply_patches_should_handle_root_move_and_copy(void)
+{
+    cJSON *doc = NULL;
+    cJSON *patch = NULL;
+    cJSON *expected = NULL;
+
+    /* root-level move from child path */
+    doc = cJSON_Parse("{\"a\":{\"x\":1},\"b\":2}");
+    patch = cJSON_Parse("[{\"op\":\"move\",\"from\":\"/a\",\"path\":\"\"}]");
+    expected = cJSON_Parse("{\"x\":1}");
+    TEST_ASSERT_NOT_NULL(doc);
+    TEST_ASSERT_NOT_NULL(patch);
+    TEST_ASSERT_NOT_NULL(expected);
+    TEST_ASSERT_EQUAL_INT(0, cJSONUtils_ApplyPatchesCaseSensitive(doc, patch));
+    TEST_ASSERT_TRUE(cJSON_Compare(doc, expected, true));
+    TEST_ASSERT_NULL(doc->string);
+    cJSON_Delete(doc);
+    cJSON_Delete(patch);
+    cJSON_Delete(expected);
+
+    /* root-level copy from child path */
+    doc = cJSON_Parse("{\"a\":[1,2],\"b\":3}");
+    patch = cJSON_Parse("[{\"op\":\"copy\",\"from\":\"/a\",\"path\":\"\"}]");
+    expected = cJSON_Parse("[1,2]");
+    TEST_ASSERT_NOT_NULL(doc);
+    TEST_ASSERT_NOT_NULL(patch);
+    TEST_ASSERT_NOT_NULL(expected);
+    TEST_ASSERT_EQUAL_INT(0, cJSONUtils_ApplyPatchesCaseSensitive(doc, patch));
+    TEST_ASSERT_TRUE(cJSON_Compare(doc, expected, true));
+    TEST_ASSERT_NULL(doc->string);
+    cJSON_Delete(doc);
+    cJSON_Delete(patch);
+    cJSON_Delete(expected);
+
+    /* root-level self-move and self-copy (no-op) */
+    doc = cJSON_Parse("{\"k\":42}");
+    patch = cJSON_Parse("[{\"op\":\"move\",\"from\":\"\",\"path\":\"\"},{\"op\":\"copy\",\"from\":\"\",\"path\":\"\"}]");
+    expected = cJSON_Parse("{\"k\":42}");
+    TEST_ASSERT_NOT_NULL(doc);
+    TEST_ASSERT_NOT_NULL(patch);
+    TEST_ASSERT_NOT_NULL(expected);
+    TEST_ASSERT_EQUAL_INT(0, cJSONUtils_ApplyPatchesCaseSensitive(doc, patch));
+    TEST_ASSERT_TRUE(cJSON_Compare(doc, expected, true));
+    cJSON_Delete(doc);
+    cJSON_Delete(patch);
+    cJSON_Delete(expected);
+
+    /* root-level move with missing or nonexistent "from" fails without mutating document */
+    doc = cJSON_Parse("{\"k\":42}");
+    patch = cJSON_Parse("[{\"op\":\"move\",\"from\":\"/missing\",\"path\":\"\"}]");
+    expected = cJSON_Parse("{\"k\":42}");
+    TEST_ASSERT_NOT_NULL(doc);
+    TEST_ASSERT_NOT_NULL(patch);
+    TEST_ASSERT_NOT_NULL(expected);
+    TEST_ASSERT_EQUAL_INT(5, cJSONUtils_ApplyPatchesCaseSensitive(doc, patch));
+    TEST_ASSERT_TRUE(cJSON_Compare(doc, expected, true));
+    cJSON_Delete(doc);
+    cJSON_Delete(patch);
+    cJSON_Delete(expected);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
 
     RUN_TEST(cjson_utils_functions_shouldnt_crash_with_null_pointers);
+    RUN_TEST(cjson_utils_apply_patches_should_handle_root_move_and_copy);
 
     return UNITY_END();
 }
