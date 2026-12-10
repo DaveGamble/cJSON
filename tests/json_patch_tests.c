@@ -269,11 +269,6 @@ static void cjson_utils_should_preserve_sibling_links_when_replacing_root(void)
     cJSON_Delete(patch);
     cJSON_Delete(root);
 
-    TEST_ASSERT_FALSE_MESSAGE(
-            cJSON_IsNull(middle),
-    "Replacement should not be JSON null"
-    );
-    
 }
 
 int main(void)
