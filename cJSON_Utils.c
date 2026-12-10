@@ -788,6 +788,9 @@ static void overwrite_item(cJSON * const root, const cJSON replacement)
         return;
     }
 
+    cJSON* next = root->next;
+    cJSON* prev = root->prev;
+
     if (root->string != NULL)
     {
         cJSON_free(root->string);
@@ -802,6 +805,10 @@ static void overwrite_item(cJSON * const root, const cJSON replacement)
     }
 
     memcpy(root, &replacement, sizeof(cJSON));
+
+    root->next = next;
+    root->prev = prev;
+    
 }
 
 static int apply_patch(cJSON *object, const cJSON *patch, const cJSON_bool case_sensitive)
