@@ -231,6 +231,51 @@ static void cjson_utils_should_pass_json_patch_test_cjson_utils_tests(void)
     TEST_ASSERT_FALSE_MESSAGE(failed, "Some tests failed.");
 }
 
+static void cjson_utils_should_preserve_sibling_links_when_replacing_root(void)
+{
+    cJSON *root = cJSON_Parse(
+        "{\"arr\":[{\"a\":1},{\"b\":2},{\"c\":3}]}"
+    );
+
+    cJSON *patch = cJSON_Parse(
+        "[{\"op\":\"replace\",\"path\":\"\",\"value\":null}]"
+    );
+
+    cJSON *array = cJSON_GetObjectItemCaseSensitive(root, "arr");
+    cJSON *first = cJSON_GetArrayItem(array, 0);
+    cJSON *middle = cJSON_GetArrayItem(array, 1);
+    cJSON *last = cJSON_GetArrayItem(array, 2);
+
+    TEST_ASSERT_NOT_NULL(root);
+    TEST_ASSERT_NOT_NULL(patch);
+    TEST_ASSERT_NOT_NULL(array);
+
+    TEST_ASSERT_EQUAL_INT(
+        0,
+        cJSONUtils_ApplyPatches(middle, patch)
+    );
+
+    /* The replacement must be JSON null. */
+    TEST_ASSERT_TRUE(cJSON_IsNull(middle));
+
+    /* The target must retain its original sibling links. */
+    TEST_ASSERT_TRUE(middle->prev == first);
+    TEST_ASSERT_TRUE(middle->next == last);
+
+    /* The neighboring nodes must still point back correctly. */
+    TEST_ASSERT_TRUE(first->next == middle);
+    TEST_ASSERT_TRUE(last->prev == middle);
+
+    cJSON_Delete(patch);
+    cJSON_Delete(root);
+
+    TEST_ASSERT_FALSE_MESSAGE(
+            cJSON_IsNull(middle),
+    "Replacement should not be JSON null"
+    );
+    
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -238,6 +283,8 @@ int main(void)
     RUN_TEST(cjson_utils_should_pass_json_patch_test_tests);
     RUN_TEST(cjson_utils_should_pass_json_patch_test_spec_tests);
     RUN_TEST(cjson_utils_should_pass_json_patch_test_cjson_utils_tests);
+
+    RUN_TEST(cjson_utils_should_preserve_sibling_links_when_replacing_root);
 
     return UNITY_END();
 }
