@@ -70,11 +70,46 @@ static void cjson_utils_functions_shouldnt_crash_with_null_pointers(void)
     cJSON_Delete(item);
 }
 
+static void cjson_utils_sort_object_should_keep_the_last_member_reachable(void)
+{
+    cJSON *object = cJSON_Parse("{\"a\":1,\"d\":2,\"c\":3,\"b\":4}");
+    cJSON *last = NULL;
+    cJSON *current_element = NULL;
+    int count = 0;
+
+    TEST_ASSERT_NOT_NULL(object);
+
+    cJSONUtils_SortObject(object);
+
+    last = object->child;
+    while (last->next != NULL)
+    {
+        last = last->next;
+    }
+    TEST_ASSERT_EQUAL_PTR(last, object->child->prev);
+
+    /* appending after a member has been removed must not drop the members in between */
+    cJSON_DeleteItemFromObject(object, "b");
+    TEST_ASSERT_TRUE(cJSON_AddItemToObject(object, "z", cJSON_CreateNumber(5)));
+
+    for (current_element = object->child; current_element != NULL; current_element = current_element->next)
+    {
+        count++;
+    }
+    TEST_ASSERT_EQUAL_INT(4, count);
+    TEST_ASSERT_NOT_NULL(cJSON_GetObjectItem(object, "c"));
+    TEST_ASSERT_NOT_NULL(cJSON_GetObjectItem(object, "d"));
+    TEST_ASSERT_NOT_NULL(cJSON_GetObjectItem(object, "z"));
+
+    cJSON_Delete(object);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
 
     RUN_TEST(cjson_utils_functions_shouldnt_crash_with_null_pointers);
+    RUN_TEST(cjson_utils_sort_object_should_keep_the_last_member_reachable);
 
     return UNITY_END();
 }
