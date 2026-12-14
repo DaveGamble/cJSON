@@ -594,11 +594,23 @@ static cJSON *sort_list(cJSON *list, const cJSON_bool case_sensitive)
 
 static void sort_object(cJSON * const object, const cJSON_bool case_sensitive)
 {
+    cJSON *tail = NULL;
+
     if (object == NULL)
     {
         return;
     }
     object->child = sort_list(object->child, case_sensitive);
+    if (object->child != NULL)
+    {
+        /* Maintain the circular tail prev invariant expected by cJSON_AddItemToObject */
+        tail = object->child;
+        while (tail->next != NULL)
+        {
+            tail = tail->next;
+        }
+        object->child->prev = tail;
+    }
 }
 
 static cJSON_bool compare_json(cJSON *a, cJSON *b, const cJSON_bool case_sensitive)
