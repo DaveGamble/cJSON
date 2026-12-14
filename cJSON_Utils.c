@@ -1382,14 +1382,65 @@ static cJSON *merge_patch(cJSON *target, const cJSON * const patch, const cJSON_
     return target;
 }
 
+static cJSON_bool is_subtree_rec(const cJSON * const root, const cJSON * const node, size_t depth)
+{
+    const cJSON *child = NULL;
+
+    if ((root == NULL) || (node == NULL))
+    {
+        return false;
+    }
+    if (root == node)
+    {
+        return true;
+    }
+    if (depth == 0)
+    {
+        /* Fail safe when nesting exceeds CJSON_NESTING_LIMIT */
+        return true;
+    }
+
+    for (child = root->child; child != NULL; child = child->next)
+    {
+        if (is_subtree_rec(child, node, depth - 1))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static cJSON *merge_patch_top(cJSON *target, const cJSON * const patch, const cJSON_bool case_sensitive)
+{
+    if ((target != NULL) && cJSON_IsObject(patch) && is_subtree_rec(target, patch, CJSON_NESTING_LIMIT))
+    {
+        /* Duplicate patch once before mutating or deleting target, so object-subtree
+         * patches (and target == patch) cannot be freed while merge_patch iterates them. */
+        cJSON *patch_copy = cJSON_Duplicate(patch, 1);
+        cJSON *result = NULL;
+
+        if (patch_copy == NULL)
+        {
+            cJSON_Delete(target);
+            return NULL;
+        }
+        result = merge_patch(target, patch_copy, case_sensitive);
+        cJSON_Delete(patch_copy);
+        return result;
+    }
+
+    return merge_patch(target, patch, case_sensitive);
+}
+
 CJSON_PUBLIC(cJSON *) cJSONUtils_MergePatch(cJSON *target, const cJSON * const patch)
 {
-    return merge_patch(target, patch, false);
+    return merge_patch_top(target, patch, false);
 }
 
 CJSON_PUBLIC(cJSON *) cJSONUtils_MergePatchCaseSensitive(cJSON *target, const cJSON * const patch)
 {
-    return merge_patch(target, patch, true);
+    return merge_patch_top(target, patch, true);
 }
 
 static cJSON *generate_merge_patch(cJSON * const from, cJSON * const to, const cJSON_bool case_sensitive)
