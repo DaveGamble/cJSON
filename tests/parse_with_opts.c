@@ -81,6 +81,16 @@ static void parse_with_opts_should_return_parse_end(void)
     cJSON_Delete(item);
 }
 
+static void parse_with_opts_should_return_parse_end_at_invalid_object_key(void)
+{
+    const char json[] = "{xx}";
+    const char *parse_end = NULL;
+
+    TEST_ASSERT_NULL(cJSON_ParseWithOpts(json, &parse_end, false));
+    TEST_ASSERT_EQUAL_PTR(json + 1, parse_end);
+    TEST_ASSERT_EQUAL_PTR(json + 1, cJSON_GetErrorPtr());
+}
+
 static void parse_with_opts_should_parse_utf8_bom(void)
 {
     cJSON *with_bom = NULL;
@@ -106,6 +116,7 @@ int CJSON_CDECL main(void)
     RUN_TEST(parse_with_opts_should_handle_incomplete_json);
     RUN_TEST(parse_with_opts_should_require_null_if_requested);
     RUN_TEST(parse_with_opts_should_return_parse_end);
+    RUN_TEST(parse_with_opts_should_return_parse_end_at_invalid_object_key);
     RUN_TEST(parse_with_opts_should_parse_utf8_bom);
 
     return UNITY_END();

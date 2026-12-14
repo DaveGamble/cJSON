@@ -828,10 +828,10 @@ static cJSON_bool parse_string(cJSON * const item, parse_buffer * const input_bu
     unsigned char *output_pointer = NULL;
     unsigned char *output = NULL;
 
-    /* not a string */
+    /* not a string, keep the offset at the unexpected character */
     if (buffer_at_offset(input_buffer)[0] != '\"')
     {
-        goto fail;
+        return false;
     }
 
     {
