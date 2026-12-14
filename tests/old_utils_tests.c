@@ -244,6 +244,60 @@ static void generate_merge_tests(void)
     }
 }
 
+static void generate_merge_patch_should_pair_members_by_sort_order(void)
+{
+    /* Both objects are sorted with sort_object before they are walked, so the
+     * walk has to compare member names with the same comparator sort_object
+     * used. Comparing with strcmp while the lists were sorted case
+     * insensitively paired "a" with "B" and appended a "B":null that deleted
+     * the member the patch had just set. */
+    cJSON *from = cJSON_Parse("{\"a\":1,\"B\":2}");
+    cJSON *to = cJSON_Parse("{\"B\":2}");
+    cJSON *patch = NULL;
+    char *patched_text = NULL;
+
+    TEST_ASSERT_NOT_NULL(from);
+    TEST_ASSERT_NOT_NULL(to);
+
+    patch = cJSONUtils_GenerateMergePatch(from, to);
+    TEST_ASSERT_NOT_NULL(patch);
+
+    from = cJSONUtils_MergePatch(from, patch);
+    patched_text = cJSON_PrintUnformatted(from);
+    TEST_ASSERT_EQUAL_STRING("{\"B\":2}", patched_text);
+
+    free(patched_text);
+    cJSON_Delete(from);
+    cJSON_Delete(to);
+    cJSON_Delete(patch);
+}
+
+static void generate_merge_patch_should_stay_case_sensitive_in_nested_objects(void)
+{
+    /* The recursion went through cJSONUtils_GenerateMergePatch, which resets
+     * the comparison to case insensitive, so a nested member that only differs
+     * in capitalization was reported as unchanged. */
+    cJSON *from = cJSON_Parse("{\"x\":{\"A\":1}}");
+    cJSON *to = cJSON_Parse("{\"x\":{\"a\":1}}");
+    cJSON *patch = NULL;
+    char *patched_text = NULL;
+
+    TEST_ASSERT_NOT_NULL(from);
+    TEST_ASSERT_NOT_NULL(to);
+
+    patch = cJSONUtils_GenerateMergePatchCaseSensitive(from, to);
+    TEST_ASSERT_NOT_NULL(patch);
+
+    from = cJSONUtils_MergePatchCaseSensitive(from, patch);
+    patched_text = cJSON_PrintUnformatted(from);
+    TEST_ASSERT_EQUAL_STRING("{\"x\":{\"a\":1}}", patched_text);
+
+    free(patched_text);
+    cJSON_Delete(from);
+    cJSON_Delete(to);
+    cJSON_Delete(patch);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -254,6 +308,8 @@ int main(void)
     RUN_TEST(merge_tests);
     RUN_TEST(merge_patch_should_not_read_freed_memory_when_patch_is_subtree);
     RUN_TEST(generate_merge_tests);
+    RUN_TEST(generate_merge_patch_should_pair_members_by_sort_order);
+    RUN_TEST(generate_merge_patch_should_stay_case_sensitive_in_nested_objects);
 
     return UNITY_END();
 }
