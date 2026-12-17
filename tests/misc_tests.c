@@ -381,6 +381,36 @@ static void cjson_replace_item_in_object_should_preserve_name(void)
     cJSON_Delete(replacement);
 }
 
+static void cjson_replace_item_in_object_should_accept_the_replacements_own_name(void)
+{
+    cJSON *target = NULL;
+    cJSON *source = NULL;
+    cJSON *replacement = NULL;
+
+    target = cJSON_Parse("{\"child\":1,\"Other\":2}");
+    TEST_ASSERT_NOT_NULL(target);
+    source = cJSON_Parse("{\"child\":3,\"Other\":4}");
+    TEST_ASSERT_NOT_NULL(source);
+
+    /* move an item from one object to another under the same name */
+    replacement = cJSON_DetachItemFromObject(source, "child");
+    TEST_ASSERT_NOT_NULL(replacement);
+    TEST_ASSERT_TRUE(cJSON_ReplaceItemInObject(target, replacement->string, replacement));
+    TEST_ASSERT_TRUE(cJSON_GetObjectItem(target, "child") == replacement);
+    TEST_ASSERT_EQUAL_STRING("child", replacement->string);
+    TEST_ASSERT_EQUAL_DOUBLE(replacement->valuedouble, 3);
+
+    replacement = cJSON_DetachItemFromObjectCaseSensitive(source, "Other");
+    TEST_ASSERT_NOT_NULL(replacement);
+    TEST_ASSERT_TRUE(cJSON_ReplaceItemInObjectCaseSensitive(target, replacement->string, replacement));
+    TEST_ASSERT_TRUE(cJSON_GetObjectItemCaseSensitive(target, "Other") == replacement);
+    TEST_ASSERT_EQUAL_STRING("Other", replacement->string);
+    TEST_ASSERT_EQUAL_DOUBLE(replacement->valuedouble, 4);
+
+    cJSON_Delete(source);
+    cJSON_Delete(target);
+}
+
 static void cjson_functions_should_not_crash_with_null_pointers(void)
 {
     char buffer[10];
@@ -817,6 +847,7 @@ int CJSON_CDECL main(void)
     RUN_TEST(cjson_detach_item_via_pointer_should_return_null_if_item_prev_is_null);
     RUN_TEST(cjson_replace_item_via_pointer_should_replace_items);
     RUN_TEST(cjson_replace_item_in_object_should_preserve_name);
+    RUN_TEST(cjson_replace_item_in_object_should_accept_the_replacements_own_name);
     RUN_TEST(cjson_functions_should_not_crash_with_null_pointers);
     RUN_TEST(cjson_set_valuestring_should_return_null_if_strings_overlap);
     RUN_TEST(ensure_should_fail_on_failed_realloc);
