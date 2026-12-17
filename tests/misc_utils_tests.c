@@ -70,11 +70,52 @@ static void cjson_utils_functions_shouldnt_crash_with_null_pointers(void)
     cJSON_Delete(item);
 }
 
+static void apply_patches_should_handle_patches_that_remove_themselves(const cJSON_bool case_sensitive)
+{
+    cJSON *object = NULL;
+    cJSON *patches = NULL;
+    char *printed = NULL;
+
+    /* the patch array is part of the patched document and its first patch removes it */
+    object = cJSON_Parse("{\"patches\":[{\"op\":\"remove\",\"path\":\"/patches\"},{\"op\":\"add\",\"path\":\"/done\",\"value\":true}]}");
+    TEST_ASSERT_NOT_NULL(object);
+    patches = cJSON_GetObjectItemCaseSensitive(object, "patches");
+    TEST_ASSERT_NOT_NULL(patches);
+
+    if (case_sensitive)
+    {
+        TEST_ASSERT_EQUAL_INT(0, cJSONUtils_ApplyPatchesCaseSensitive(object, patches));
+    }
+    else
+    {
+        TEST_ASSERT_EQUAL_INT(0, cJSONUtils_ApplyPatches(object, patches));
+    }
+
+    printed = cJSON_PrintUnformatted(object);
+    TEST_ASSERT_NOT_NULL(printed);
+    TEST_ASSERT_EQUAL_STRING("{\"done\":true}", printed);
+
+    cJSON_free(printed);
+    cJSON_Delete(object);
+}
+
+static void cjson_utils_apply_patches_should_handle_patches_that_remove_themselves(void)
+{
+    apply_patches_should_handle_patches_that_remove_themselves(false);
+}
+
+static void cjson_utils_apply_patches_case_sensitive_should_handle_patches_that_remove_themselves(void)
+{
+    apply_patches_should_handle_patches_that_remove_themselves(true);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
 
     RUN_TEST(cjson_utils_functions_shouldnt_crash_with_null_pointers);
+    RUN_TEST(cjson_utils_apply_patches_should_handle_patches_that_remove_themselves);
+    RUN_TEST(cjson_utils_apply_patches_case_sensitive_should_handle_patches_that_remove_themselves);
 
     return UNITY_END();
 }
