@@ -1035,8 +1035,9 @@ cleanup:
     return status;
 }
 
-CJSON_PUBLIC(int) cJSONUtils_ApplyPatches(cJSON * const object, const cJSON * const patches)
+static int apply_patches(cJSON * const object, const cJSON * const patches, const cJSON_bool case_sensitive)
 {
+    cJSON *patches_copy = NULL;
     const cJSON *current_patch = NULL;
     int status = 0;
 
@@ -1046,51 +1047,39 @@ CJSON_PUBLIC(int) cJSONUtils_ApplyPatches(cJSON * const object, const cJSON * co
         return 1;
     }
 
-    if (patches != NULL)
+    /* Iterate over a copy of the patches: they may be part of object, and
+     * applying a patch can then delete the patch that is being iterated over.
+     * apply_patch() duplicates every value it inserts, so object never ends
+     * up referencing the copy. */
+    patches_copy = cJSON_Duplicate(patches, true);
+    if (patches_copy == NULL)
     {
-        current_patch = patches->child;
+        /* out of memory, object was not modified. */
+        return 1;
     }
 
-    while (current_patch != NULL)
+    for (current_patch = patches_copy->child; current_patch != NULL; current_patch = current_patch->next)
     {
-        status = apply_patch(object, current_patch, false);
+        status = apply_patch(object, current_patch, case_sensitive);
         if (status != 0)
         {
-            return status;
+            break;
         }
-        current_patch = current_patch->next;
     }
 
-    return 0;
+    cJSON_Delete(patches_copy);
+
+    return status;
+}
+
+CJSON_PUBLIC(int) cJSONUtils_ApplyPatches(cJSON * const object, const cJSON * const patches)
+{
+    return apply_patches(object, patches, false);
 }
 
 CJSON_PUBLIC(int) cJSONUtils_ApplyPatchesCaseSensitive(cJSON * const object, const cJSON * const patches)
 {
-    const cJSON *current_patch = NULL;
-    int status = 0;
-
-    if (!cJSON_IsArray(patches))
-    {
-        /* malformed patches. */
-        return 1;
-    }
-
-    if (patches != NULL)
-    {
-        current_patch = patches->child;
-    }
-
-    while (current_patch != NULL)
-    {
-        status = apply_patch(object, current_patch, true);
-        if (status != 0)
-        {
-            return status;
-        }
-        current_patch = current_patch->next;
-    }
-
-    return 0;
+    return apply_patches(object, patches, true);
 }
 
 static void compose_patch(cJSON * const patches, const unsigned char * const operation, const unsigned char * const path, const unsigned char *suffix, const cJSON * const value)
