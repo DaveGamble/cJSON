@@ -150,6 +150,25 @@ static void cjson_get_object_item_case_sensitive_should_not_crash_with_array(voi
     cJSON_Delete(array);
 }
 
+static void cjson_get_object_item_case_sensitive_should_skip_keyless_members(void)
+{
+    cJSON *item = NULL;
+    cJSON *found = NULL;
+
+    item = cJSON_Parse("{\"a\":1, \"b\":2}");
+    /* replacing via pointer with a fresh item leaves a member without a key */
+    TEST_ASSERT_TRUE(cJSON_ReplaceItemViaPointer(item, cJSON_GetObjectItemCaseSensitive(item, "a"), cJSON_CreateNumber(9)));
+
+    found = cJSON_GetObjectItemCaseSensitive(item, "b");
+    TEST_ASSERT_NOT_NULL_MESSAGE(found, "Failed to find item behind a keyless member.");
+    TEST_ASSERT_EQUAL_DOUBLE(found->valuedouble, 2);
+
+    found = cJSON_GetObjectItemCaseSensitive(item, "missing");
+    TEST_ASSERT_NULL_MESSAGE(found, "Should not find something that isn't there.");
+
+    cJSON_Delete(item);
+}
+
 static void typecheck_functions_should_check_type(void)
 {
     cJSON invalid[1];
@@ -809,6 +828,7 @@ int CJSON_CDECL main(void)
     RUN_TEST(cjson_get_object_item_case_sensitive_should_get_object_items);
     RUN_TEST(cjson_get_object_item_should_not_crash_with_array);
     RUN_TEST(cjson_get_object_item_case_sensitive_should_not_crash_with_array);
+    RUN_TEST(cjson_get_object_item_case_sensitive_should_skip_keyless_members);
     RUN_TEST(typecheck_functions_should_check_type);
     RUN_TEST(cjson_should_not_parse_to_deeply_nested_jsons);
     RUN_TEST(cjson_should_not_follow_too_deep_circular_references);
