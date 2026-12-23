@@ -70,11 +70,36 @@ static void cjson_utils_functions_shouldnt_crash_with_null_pointers(void)
     cJSON_Delete(item);
 }
 
+static void assert_merge_with_own_subtree(const char *json, const char *name, const char *expected, cJSON *(*merge)(cJSON *, const cJSON *))
+{
+    cJSON *target = cJSON_Parse(json);
+    char *printed = NULL;
+    TEST_ASSERT_NOT_NULL(target);
+
+    target = merge(target, cJSON_GetObjectItemCaseSensitive(target, name));
+    TEST_ASSERT_NOT_NULL(target);
+
+    printed = cJSON_PrintUnformatted(target);
+    TEST_ASSERT_EQUAL_STRING(expected, printed);
+
+    cJSON_free(printed);
+    cJSON_Delete(target);
+}
+
+static void merge_patch_should_accept_a_subtree_of_the_target(void)
+{
+    assert_merge_with_own_subtree("{\"b\":{\"b\":1}}", "b", "{\"b\":1}", cJSONUtils_MergePatch);
+    assert_merge_with_own_subtree("{\"b\":{\"b\":1}}", "b", "{\"b\":1}", cJSONUtils_MergePatchCaseSensitive);
+    assert_merge_with_own_subtree("{\"b\":{\"b\":null,\"c\":2}}", "b", "{\"c\":2}", cJSONUtils_MergePatch);
+    assert_merge_with_own_subtree("{\"b\":{\"b\":null,\"c\":2}}", "b", "{\"c\":2}", cJSONUtils_MergePatchCaseSensitive);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
 
     RUN_TEST(cjson_utils_functions_shouldnt_crash_with_null_pointers);
+    RUN_TEST(merge_patch_should_accept_a_subtree_of_the_target);
 
     return UNITY_END();
 }

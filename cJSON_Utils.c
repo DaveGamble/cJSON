@@ -1382,14 +1382,31 @@ static cJSON *merge_patch(cJSON *target, const cJSON * const patch, const cJSON_
     return target;
 }
 
+/* The patch can be a subtree of target, so work on a copy that merging can't free. */
+static cJSON *merge_patch_copy(cJSON *target, const cJSON * const patch, const cJSON_bool case_sensitive)
+{
+    cJSON *result = NULL;
+    cJSON *patch_copy = cJSON_Duplicate(patch, true);
+    if (patch_copy == NULL)
+    {
+        cJSON_Delete(target);
+        return NULL;
+    }
+
+    result = merge_patch(target, patch_copy, case_sensitive);
+    cJSON_Delete(patch_copy);
+
+    return result;
+}
+
 CJSON_PUBLIC(cJSON *) cJSONUtils_MergePatch(cJSON *target, const cJSON * const patch)
 {
-    return merge_patch(target, patch, false);
+    return merge_patch_copy(target, patch, false);
 }
 
 CJSON_PUBLIC(cJSON *) cJSONUtils_MergePatchCaseSensitive(cJSON *target, const cJSON * const patch)
 {
-    return merge_patch(target, patch, true);
+    return merge_patch_copy(target, patch, true);
 }
 
 static cJSON *generate_merge_patch(cJSON * const from, cJSON * const to, const cJSON_bool case_sensitive)
