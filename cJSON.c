@@ -1001,8 +1001,14 @@ static cJSON_bool print_string_ptr(const unsigned char * const input, printbuffe
                 }
                 break;
         }
+
+        output_length = (size_t)(input_pointer - input) + 1 + escape_characters;
+        if (output_length > INT_MAX)
+        {
+            /* too big for ensure, stop here because size_t can wrap on 32 bit */
+            return false;
+        }
     }
-    output_length = (size_t)(input_pointer - input) + escape_characters;
 
     output = ensure(output_buffer, output_length + sizeof("\"\""));
     if (output == NULL)
