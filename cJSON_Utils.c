@@ -195,6 +195,25 @@ static void encode_string_as_pointer(unsigned char *destination, const unsigned 
     destination[0] = '\0';
 }
 
+/* write an unsigned long in decimal, without NUL termination; return length.
+   Avoids sprintf/snprintf so this file stays ANSI C89 clean. */
+static size_t write_unsigned_long(unsigned char *destination, unsigned long value)
+{
+    unsigned char reversed[20]; /* log10(2^64) = 20 */
+    size_t length = 0;
+    size_t i;
+    do
+    {
+        reversed[length++] = (unsigned char)('0' + (value % 10));
+        value /= 10;
+    } while (value != 0);
+    for (i = 0; i < length; i++)
+    {
+        destination[i] = reversed[length - 1 - i];
+    }
+    return length;
+}
+
 CJSON_PUBLIC(char *) cJSONUtils_FindPointerFromObjectTo(const cJSON * const object, const cJSON * const target)
 {
     size_t child_index = 0;
@@ -221,7 +240,13 @@ CJSON_PUBLIC(char *) cJSONUtils_FindPointerFromObjectTo(const cJSON * const obje
             if (cJSON_IsArray(object))
             {
                 /* reserve enough memory for a 64 bit integer + '/' and '\0' */
-                unsigned char *full_pointer = (unsigned char*)cJSON_malloc(strlen((char*)target_pointer) + 20 + sizeof("/"));
+                size_t full_pointer_length = strlen((char*)target_pointer) + 20 + sizeof("/");
+                unsigned char *full_pointer = (unsigned char*)cJSON_malloc(full_pointer_length);
+                if (full_pointer == NULL)
+                {
+                    cJSON_free(target_pointer);
+                    return NULL;
+                }
                 /* check if conversion to unsigned long is valid
                  * This should be eliminated at compile time by dead code elimination
                  * if size_t is an alias of unsigned long, or if it is bigger */
@@ -231,7 +256,12 @@ CJSON_PUBLIC(char *) cJSONUtils_FindPointerFromObjectTo(const cJSON * const obje
                     cJSON_free(full_pointer);
                     return NULL;
                 }
-                sprintf((char*)full_pointer, "/%lu%s", (unsigned long)child_index, target_pointer); /* /<array_index><path> */
+                {
+                    size_t pos = 0;
+                    full_pointer[pos++] = '/';
+                    pos += write_unsigned_long(full_pointer + pos, (unsigned long)child_index);
+                    memcpy(full_pointer + pos, target_pointer, strlen((char*)target_pointer) + 1);
+                }
                 cJSON_free(target_pointer);
 
                 return (char*)full_pointer;
@@ -239,10 +269,17 @@ CJSON_PUBLIC(char *) cJSONUtils_FindPointerFromObjectTo(const cJSON * const obje
 
             if (cJSON_IsObject(object))
             {
-                unsigned char *full_pointer = (unsigned char*)cJSON_malloc(strlen((char*)target_pointer) + pointer_encoded_length((unsigned char*)current_child->string) + 2);
+                size_t encoded_length = pointer_encoded_length((unsigned char*)current_child->string);
+                size_t target_length = strlen((char*)target_pointer);
+                unsigned char *full_pointer = (unsigned char*)cJSON_malloc(target_length + encoded_length + 2);
+                if (full_pointer == NULL)
+                {
+                    cJSON_free(target_pointer);
+                    return NULL;
+                }
                 full_pointer[0] = '/';
                 encode_string_as_pointer(full_pointer + 1, (unsigned char*)current_child->string);
-                strcat((char*)full_pointer, (char*)target_pointer);
+                memcpy(full_pointer + 1 + encoded_length, target_pointer, target_length + 1);
                 cJSON_free(target_pointer);
 
                 return (char*)full_pointer;
@@ -1107,30 +1144,60 @@ static void compose_patch(cJSON * const patches, const unsigned char * const ope
     {
         return;
     }
-    cJSON_AddItemToObject(patch, "op", cJSON_CreateString((const char*)operation));
+    {
+        cJSON *op = cJSON_CreateString((const char*)operation);
+        if (!cJSON_AddItemToObject(patch, "op", op))
+        {
+            cJSON_Delete(op);
+        }
+    }
 
     if (suffix == NULL)
     {
-        cJSON_AddItemToObject(patch, "path", cJSON_CreateString((const char*)path));
+        cJSON *path_item = cJSON_CreateString((const char*)path);
+        if (!cJSON_AddItemToObject(patch, "path", path_item))
+        {
+            cJSON_Delete(path_item);
+        }
     }
     else
     {
         size_t suffix_length = pointer_encoded_length(suffix);
         size_t path_length = strlen((const char*)path);
-        unsigned char *full_path = (unsigned char*)cJSON_malloc(path_length + suffix_length + sizeof("/"));
+        size_t full_path_length = path_length + suffix_length + sizeof("/");
+        unsigned char *full_path = (unsigned char*)cJSON_malloc(full_path_length);
+        if (full_path == NULL)
+        {
+            cJSON_Delete(patch);
+            return;
+        }
 
-        sprintf((char*)full_path, "%s/", (const char*)path);
+        memcpy(full_path, path, path_length);
+        full_path[path_length] = '/';
         encode_string_as_pointer(full_path + path_length + 1, suffix);
 
-        cJSON_AddItemToObject(patch, "path", cJSON_CreateString((const char*)full_path));
+        {
+            cJSON *path_item = cJSON_CreateString((const char*)full_path);
+            if (!cJSON_AddItemToObject(patch, "path", path_item))
+            {
+                cJSON_Delete(path_item);
+            }
+        }
         cJSON_free(full_path);
     }
 
     if (value != NULL)
     {
-        cJSON_AddItemToObject(patch, "value", cJSON_Duplicate(value, 1));
+        cJSON *value_item = cJSON_Duplicate(value, 1);
+        if (!cJSON_AddItemToObject(patch, "value", value_item))
+        {
+            cJSON_Delete(value_item);
+        }
     }
-    cJSON_AddItemToArray(patches, patch);
+    if (!cJSON_AddItemToArray(patches, patch))
+    {
+        cJSON_Delete(patch);
+    }
 }
 
 CJSON_PUBLIC(void) cJSONUtils_AddPatchToArray(cJSON * const array, const char * const operation, const char * const path, const cJSON * const value)
@@ -1172,7 +1239,12 @@ static void create_patches(cJSON * const patches, const unsigned char * const pa
             size_t index = 0;
             cJSON *from_child = from->child;
             cJSON *to_child = to->child;
-            unsigned char *new_path = (unsigned char*)cJSON_malloc(strlen((const char*)path) + 20 + sizeof("/")); /* Allow space for 64bit int. log10(2^64) = 20 */
+            size_t new_path_length = strlen((const char*)path) + 20 + sizeof("/"); /* Allow space for 64bit int. log10(2^64) = 20 */
+            unsigned char *new_path = (unsigned char*)cJSON_malloc(new_path_length);
+            if (new_path == NULL)
+            {
+                return;
+            }
 
             /* generate patches for all array elements that exist in both "from" and "to" */
             for (index = 0; (from_child != NULL) && (to_child != NULL); (void)(from_child = from_child->next), (void)(to_child = to_child->next), index++)
@@ -1185,7 +1257,14 @@ static void create_patches(cJSON * const patches, const unsigned char * const pa
                     cJSON_free(new_path);
                     return;
                 }
-                sprintf((char*)new_path, "%s/%lu", path, (unsigned long)index); /* path of the current array element */
+                {
+                    size_t path_length = strlen((const char*)path);
+                    size_t pos;
+                    memcpy(new_path, path, path_length);
+                    new_path[path_length] = '/';
+                    pos = path_length + 1 + write_unsigned_long(new_path + path_length + 1, (unsigned long)index);
+                    new_path[pos] = '\0';
+                }
                 create_patches(patches, new_path, from_child, to_child, case_sensitive);
             }
 
@@ -1200,7 +1279,7 @@ static void create_patches(cJSON * const patches, const unsigned char * const pa
                     cJSON_free(new_path);
                     return;
                 }
-                sprintf((char*)new_path, "%lu", (unsigned long)index);
+                new_path[write_unsigned_long(new_path, (unsigned long)index)] = '\0';
                 compose_patch(patches, (const unsigned char*)"remove", path, new_path, NULL);
             }
             /* add new elements in 'to' that were not in 'from' */
@@ -1243,14 +1322,19 @@ static void create_patches(cJSON * const patches, const unsigned char * const pa
                     /* both object keys are the same */
                     size_t path_length = strlen((const char*)path);
                     size_t from_child_name_length = pointer_encoded_length((unsigned char*)from_child->string);
-                    unsigned char *new_path = (unsigned char*)cJSON_malloc(path_length + from_child_name_length + sizeof("/"));
+                    size_t new_path_length = path_length + from_child_name_length + sizeof("/");
+                    unsigned char *new_path = (unsigned char*)cJSON_malloc(new_path_length);
 
-                    sprintf((char*)new_path, "%s/", path);
-                    encode_string_as_pointer(new_path + path_length + 1, (unsigned char*)from_child->string);
+                    if (new_path != NULL)
+                    {
+                        memcpy(new_path, path, path_length);
+                        new_path[path_length] = '/';
+                        encode_string_as_pointer(new_path + path_length + 1, (unsigned char*)from_child->string);
 
-                    /* create a patch for the element */
-                    create_patches(patches, new_path, from_child, to_child, case_sensitive);
-                    cJSON_free(new_path);
+                        /* create a patch for the element */
+                        create_patches(patches, new_path, from_child, to_child, case_sensitive);
+                        cJSON_free(new_path);
+                    }
 
                     from_child = from_child->next;
                     to_child = to_child->next;
