@@ -28,6 +28,13 @@
 #include "unity/src/unity.h"
 #include "common.h"
 
+static void assert_parse_hex4(unsigned int expected, const char * const input)
+{
+    unsigned int result = 0;
+    TEST_ASSERT_TRUE_MESSAGE(parse_hex4((const unsigned char*)input, &result), "Failed to parse valid hex4.");
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(expected, result, "Parsed hex4 value mismatch.");
+}
+
 static void parse_hex4_should_parse_all_combinations(void)
 {
     unsigned int number = 0;
@@ -36,32 +43,48 @@ static void parse_hex4_should_parse_all_combinations(void)
     /* test all combinations */
     for (number = 0; number <= 0xFFFF; number++)
     {
+        unsigned int result = 0;
         TEST_ASSERT_EQUAL_INT_MESSAGE(4, sprintf((char*)digits_lower, "%.4x", number), "sprintf failed.");
         TEST_ASSERT_EQUAL_INT_MESSAGE(4, sprintf((char*)digits_upper, "%.4X", number), "sprintf failed.");
 
-        TEST_ASSERT_EQUAL_INT_MESSAGE(number, parse_hex4(digits_lower), "Failed to parse lowercase digits.");
-        TEST_ASSERT_EQUAL_INT_MESSAGE(number, parse_hex4(digits_upper), "Failed to parse uppercase digits.");
+        TEST_ASSERT_TRUE_MESSAGE(parse_hex4(digits_lower, &result), "Failed to parse lowercase digits.");
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(number, result, "Lowercase hex4 mismatch.");
+        TEST_ASSERT_TRUE_MESSAGE(parse_hex4(digits_upper, &result), "Failed to parse uppercase digits.");
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(number, result, "Uppercase hex4 mismatch.");
     }
 }
 
 static void parse_hex4_should_parse_mixed_case(void)
 {
-    TEST_ASSERT_EQUAL_INT(0xBEEF, parse_hex4((const unsigned char*)"beef"));
-    TEST_ASSERT_EQUAL_INT(0xBEEF, parse_hex4((const unsigned char*)"beeF"));
-    TEST_ASSERT_EQUAL_INT(0xBEEF, parse_hex4((const unsigned char*)"beEf"));
-    TEST_ASSERT_EQUAL_INT(0xBEEF, parse_hex4((const unsigned char*)"beEF"));
-    TEST_ASSERT_EQUAL_INT(0xBEEF, parse_hex4((const unsigned char*)"bEef"));
-    TEST_ASSERT_EQUAL_INT(0xBEEF, parse_hex4((const unsigned char*)"bEeF"));
-    TEST_ASSERT_EQUAL_INT(0xBEEF, parse_hex4((const unsigned char*)"bEEf"));
-    TEST_ASSERT_EQUAL_INT(0xBEEF, parse_hex4((const unsigned char*)"bEEF"));
-    TEST_ASSERT_EQUAL_INT(0xBEEF, parse_hex4((const unsigned char*)"Beef"));
-    TEST_ASSERT_EQUAL_INT(0xBEEF, parse_hex4((const unsigned char*)"BeeF"));
-    TEST_ASSERT_EQUAL_INT(0xBEEF, parse_hex4((const unsigned char*)"BeEf"));
-    TEST_ASSERT_EQUAL_INT(0xBEEF, parse_hex4((const unsigned char*)"BeEF"));
-    TEST_ASSERT_EQUAL_INT(0xBEEF, parse_hex4((const unsigned char*)"BEef"));
-    TEST_ASSERT_EQUAL_INT(0xBEEF, parse_hex4((const unsigned char*)"BEeF"));
-    TEST_ASSERT_EQUAL_INT(0xBEEF, parse_hex4((const unsigned char*)"BEEf"));
-    TEST_ASSERT_EQUAL_INT(0xBEEF, parse_hex4((const unsigned char*)"BEEF"));
+    assert_parse_hex4(0xBEEF, "beef");
+    assert_parse_hex4(0xBEEF, "beeF");
+    assert_parse_hex4(0xBEEF, "beEf");
+    assert_parse_hex4(0xBEEF, "beEF");
+    assert_parse_hex4(0xBEEF, "bEef");
+    assert_parse_hex4(0xBEEF, "bEeF");
+    assert_parse_hex4(0xBEEF, "bEEf");
+    assert_parse_hex4(0xBEEF, "bEEF");
+    assert_parse_hex4(0xBEEF, "Beef");
+    assert_parse_hex4(0xBEEF, "BeeF");
+    assert_parse_hex4(0xBEEF, "BeEf");
+    assert_parse_hex4(0xBEEF, "BeEF");
+    assert_parse_hex4(0xBEEF, "BEef");
+    assert_parse_hex4(0xBEEF, "BEeF");
+    assert_parse_hex4(0xBEEF, "BEEf");
+    assert_parse_hex4(0xBEEF, "BEEF");
+}
+
+static void parse_hex4_should_reject_invalid_digits(void)
+{
+    unsigned int result = 0x1234;
+    TEST_ASSERT_FALSE(parse_hex4((const unsigned char*)"ZZZZ", &result));
+    TEST_ASSERT_FALSE(parse_hex4((const unsigned char*)"00G0", &result));
+    TEST_ASSERT_FALSE(parse_hex4((const unsigned char*)"123/", &result));
+    TEST_ASSERT_FALSE(parse_hex4((const unsigned char*)"123:", &result));
+    TEST_ASSERT_FALSE(parse_hex4((const unsigned char*)"123@", &result));
+    TEST_ASSERT_FALSE(parse_hex4((const unsigned char*)"123G", &result));
+    TEST_ASSERT_FALSE(parse_hex4((const unsigned char*)"123`", &result));
+    TEST_ASSERT_FALSE(parse_hex4((const unsigned char*)"123g", &result));
 }
 
 int CJSON_CDECL main(void)
@@ -69,5 +92,6 @@ int CJSON_CDECL main(void)
     UNITY_BEGIN();
     RUN_TEST(parse_hex4_should_parse_all_combinations);
     RUN_TEST(parse_hex4_should_parse_mixed_case);
+    RUN_TEST(parse_hex4_should_reject_invalid_digits);
     return UNITY_END();
 }
