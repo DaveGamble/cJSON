@@ -222,6 +222,68 @@ static void merge_patch_should_not_read_freed_memory_when_patch_is_subtree(void)
     cJSON_Delete(result);
 }
 
+static void merge_patch_should_not_read_freed_memory_when_object_patch_is_subtree(void)
+{
+    /* Regression test for object-subtree aliasing UAF bypassing PR #1065:
+     * deleting "sub" inside merge_patch frees patch and patch_child while
+     * the object loop is still iterating patch_child->next. */
+    cJSON *target = cJSON_Parse("{\"sub\":{\"sub\":null,\"x\":1}}");
+    cJSON *patch = cJSON_GetObjectItemCaseSensitive(target, "sub");
+    cJSON *result = NULL;
+    char *printed = NULL;
+
+    TEST_ASSERT_NOT_NULL(target);
+    TEST_ASSERT_NOT_NULL(patch);
+
+    result = cJSONUtils_MergePatchCaseSensitive(target, patch);
+    TEST_ASSERT_NOT_NULL(result);
+    printed = cJSON_PrintUnformatted(result);
+    TEST_ASSERT_NOT_NULL(printed);
+    TEST_ASSERT_EQUAL_STRING("{\"x\":1}", printed);
+    free(printed);
+    cJSON_Delete(result);
+
+    /* Case-insensitive variant */
+    target = cJSON_Parse("{\"Sub\":{\"sub\":null,\"y\":2}}");
+    patch = cJSON_GetObjectItem(target, "Sub");
+    TEST_ASSERT_NOT_NULL(target);
+    TEST_ASSERT_NOT_NULL(patch);
+
+    result = cJSONUtils_MergePatch(target, patch);
+    TEST_ASSERT_NOT_NULL(result);
+    printed = cJSON_PrintUnformatted(result);
+    TEST_ASSERT_NOT_NULL(printed);
+    TEST_ASSERT_EQUAL_STRING("{\"y\":2}", printed);
+    free(printed);
+    cJSON_Delete(result);
+
+    /* Self-merge target == patch with null deletion */
+    target = cJSON_Parse("{\"a\":null,\"b\":1}");
+    TEST_ASSERT_NOT_NULL(target);
+
+    result = cJSONUtils_MergePatchCaseSensitive(target, target);
+    TEST_ASSERT_NOT_NULL(result);
+    printed = cJSON_PrintUnformatted(result);
+    TEST_ASSERT_NOT_NULL(printed);
+    TEST_ASSERT_EQUAL_STRING("{\"b\":1}", printed);
+    free(printed);
+    cJSON_Delete(result);
+
+    /* Array target with object subtree patch (hits !cJSON_IsObject(target) delete) */
+    target = cJSON_Parse("[{\"a\":1}]");
+    patch = cJSON_GetArrayItem(target, 0);
+    TEST_ASSERT_NOT_NULL(target);
+    TEST_ASSERT_NOT_NULL(patch);
+
+    result = cJSONUtils_MergePatchCaseSensitive(target, patch);
+    TEST_ASSERT_NOT_NULL(result);
+    printed = cJSON_PrintUnformatted(result);
+    TEST_ASSERT_NOT_NULL(printed);
+    TEST_ASSERT_EQUAL_STRING("{\"a\":1}", printed);
+    free(printed);
+    cJSON_Delete(result);
+}
+
 static void generate_merge_tests(void)
 {
     size_t i = 0;
@@ -253,6 +315,7 @@ int main(void)
     RUN_TEST(sort_tests);
     RUN_TEST(merge_tests);
     RUN_TEST(merge_patch_should_not_read_freed_memory_when_patch_is_subtree);
+    RUN_TEST(merge_patch_should_not_read_freed_memory_when_object_patch_is_subtree);
     RUN_TEST(generate_merge_tests);
 
     return UNITY_END();
