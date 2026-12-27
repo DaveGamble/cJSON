@@ -119,6 +119,18 @@ static void parse_string_should_parse_bug_94(void)
     reset(item);
 }
 
+static void parse_string_should_not_parse_invalid_utf16_hex(void)
+{
+    assert_not_parse_string("\"admin\\uZZZZ_guest\"");
+    reset(item);
+    assert_not_parse_string("\"read\\u00G0;rm -rf /\"");
+    reset(item);
+    assert_not_parse_string("\"\\uD800\\uXXXX\"");
+    reset(item);
+    assert_not_parse_string("\"\\uD83D\\uDC0Z\"");
+    reset(item);
+}
+
 int CJSON_CDECL main(void)
 {
     /* initialize cJSON item and error pointer */
@@ -131,5 +143,6 @@ int CJSON_CDECL main(void)
     RUN_TEST(parse_string_should_not_parse_invalid_backslash);
     RUN_TEST(parse_string_should_parse_bug_94);
     RUN_TEST(parse_string_should_not_overflow_with_closing_backslash);
+    RUN_TEST(parse_string_should_not_parse_invalid_utf16_hex);
     return UNITY_END();
 }
