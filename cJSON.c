@@ -2426,7 +2426,26 @@ CJSON_PUBLIC(cJSON_bool) cJSON_ReplaceItemInArray(cJSON *array, int which, cJSON
 
 static cJSON_bool replace_item_in_object(cJSON *object, const char *string, cJSON *replacement, cJSON_bool case_sensitive)
 {
-    if ((replacement == NULL) || (string == NULL))
+    cJSON *existing = NULL;
+    char *new_string = NULL;
+
+    if ((object == NULL) || (replacement == NULL) || (string == NULL))
+    {
+        return false;
+    }
+
+    existing = get_object_item(object, string, case_sensitive);
+    if (existing == NULL)
+    {
+        return false;
+    }
+    if (existing == replacement)
+    {
+        return true;
+    }
+
+    new_string = (char*)cJSON_strdup((const unsigned char*)string, &global_hooks);
+    if (new_string == NULL)
     {
         return false;
     }
@@ -2436,15 +2455,10 @@ static cJSON_bool replace_item_in_object(cJSON *object, const char *string, cJSO
     {
         cJSON_free(replacement->string);
     }
-    replacement->string = (char*)cJSON_strdup((const unsigned char*)string, &global_hooks);
-    if (replacement->string == NULL)
-    {
-        return false;
-    }
-
+    replacement->string = new_string;
     replacement->type &= ~cJSON_StringIsConst;
 
-    return cJSON_ReplaceItemViaPointer(object, get_object_item(object, string, case_sensitive), replacement);
+    return cJSON_ReplaceItemViaPointer(object, existing, replacement);
 }
 
 CJSON_PUBLIC(cJSON_bool) cJSON_ReplaceItemInObject(cJSON *object, const char *string, cJSON *newitem)
