@@ -70,11 +70,50 @@ static void cjson_utils_functions_shouldnt_crash_with_null_pointers(void)
     cJSON_Delete(item);
 }
 
+static void apply_patches_test_op_should_compare_raw_values(void)
+{
+    cJSON *doc = cJSON_CreateObject();
+    cJSON *patches_eq = cJSON_CreateArray();
+    cJSON *patches_ne = cJSON_CreateArray();
+    cJSON *patches_null = cJSON_CreateArray();
+    cJSON *raw_eq = cJSON_CreateRaw("123");
+    cJSON *raw_ne = cJSON_CreateRaw("456");
+    cJSON *raw_null = cJSON_CreateRaw("123");
+
+    TEST_ASSERT_NOT_NULL(doc);
+    TEST_ASSERT_NOT_NULL(patches_eq);
+    TEST_ASSERT_NOT_NULL(patches_ne);
+    TEST_ASSERT_NOT_NULL(patches_null);
+    TEST_ASSERT_NOT_NULL(raw_eq);
+    TEST_ASSERT_NOT_NULL(raw_ne);
+    TEST_ASSERT_NOT_NULL(raw_null);
+    cJSON_free(raw_null->valuestring);
+    raw_null->valuestring = NULL;
+
+    cJSON_AddItemToObject(doc, "r", cJSON_CreateRaw("123"));
+    cJSONUtils_AddPatchToArray(patches_eq, "test", "/r", raw_eq);
+    cJSONUtils_AddPatchToArray(patches_ne, "test", "/r", raw_ne);
+    cJSONUtils_AddPatchToArray(patches_null, "test", "/r", raw_null);
+
+    TEST_ASSERT_EQUAL_INT(0, cJSONUtils_ApplyPatches(doc, patches_eq));
+    TEST_ASSERT_NOT_EQUAL(0, cJSONUtils_ApplyPatches(doc, patches_ne));
+    TEST_ASSERT_NOT_EQUAL(0, cJSONUtils_ApplyPatches(doc, patches_null));
+
+    cJSON_Delete(raw_null);
+    cJSON_Delete(raw_ne);
+    cJSON_Delete(raw_eq);
+    cJSON_Delete(patches_null);
+    cJSON_Delete(patches_ne);
+    cJSON_Delete(patches_eq);
+    cJSON_Delete(doc);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
 
     RUN_TEST(cjson_utils_functions_shouldnt_crash_with_null_pointers);
+    RUN_TEST(apply_patches_test_op_should_compare_raw_values);
 
     return UNITY_END();
 }
