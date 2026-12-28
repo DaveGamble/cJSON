@@ -100,9 +100,9 @@ static void parse_string_should_not_parse_non_strings(void)
 
 static void parse_string_should_not_parse_invalid_backslash(void)
 {
-    assert_not_parse_string("Abcdef\\123");
+    assert_not_parse_string("\"Abcdef\\123\"");
     reset(item);
-    assert_not_parse_string("Abcdef\\e23");
+    assert_not_parse_string("\"Abcdef\\e23\"");
     reset(item);
 }
 
