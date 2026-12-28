@@ -622,7 +622,12 @@ static cJSON_bool compare_json(cJSON *a, cJSON *b, const cJSON_bool case_sensiti
             }
 
         case cJSON_String:
-            /* string mismatch. */
+        case cJSON_Raw:
+            /* string or raw JSON mismatch. */
+            if ((a->valuestring == NULL) || (b->valuestring == NULL))
+            {
+                return false;
+            }
             if (strcmp(a->valuestring, b->valuestring) != 0)
             {
                 return false;
