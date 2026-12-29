@@ -108,6 +108,7 @@ And install it with `make install` if you want. By default it installs the heade
 You can change the build process with a list of different options that you can pass to CMake. Turn them on with `On` and off with `Off`:
 
 * `-DENABLE_CJSON_TEST=On`: Enable building the tests. (on by default)
+* `-DENABLE_CJSON_UNINSTALL=On`: Enable the `uninstall` target. Turn it off with `-DENABLE_CJSON_UNINSTALL=Off` when embedding cJSON as a CMake subproject that already has an `uninstall` target. (on by default)
 * `-DENABLE_CJSON_UTILS=On`: Enable building cJSON_Utils. (off by default)
 * `-DENABLE_TARGET_EXPORT=On`: Enable the export of CMake targets. Turn off if it makes problems. (on by default)
 * `-DENABLE_CUSTOM_COMPILER_FLAGS=On`: Enable custom compiler flags (currently for Clang, GCC and MSVC). Turn off if it makes problems. (on by default)
