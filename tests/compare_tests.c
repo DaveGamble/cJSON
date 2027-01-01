@@ -157,6 +157,37 @@ static void cjson_compare_should_compare_arrays(void)
     TEST_ASSERT_FALSE(compare_from_string("[1,2,3]", "[1,2]", false));
 }
 
+static void cjson_compare_should_not_recurse_exponentially(void)
+{
+    cJSON *a = cJSON_CreateObject();
+    cJSON *b = cJSON_CreateObject();
+    cJSON *a_leaf = a;
+    cJSON *b_leaf = b;
+    size_t i;
+
+    TEST_ASSERT_NOT_NULL(a);
+    TEST_ASSERT_NOT_NULL(b);
+
+    for (i = 0; i < 32; i++)
+    {
+        cJSON *a_next = cJSON_CreateObject();
+        cJSON *b_next = cJSON_CreateObject();
+
+        TEST_ASSERT_NOT_NULL(a_next);
+        TEST_ASSERT_NOT_NULL(b_next);
+        cJSON_AddItemToObject(a_leaf, "next", a_next);
+        cJSON_AddItemToObject(b_leaf, "next", b_next);
+        a_leaf = a_next;
+        b_leaf = b_next;
+    }
+
+    TEST_ASSERT_TRUE(cJSON_Compare(a, b, true));
+    TEST_ASSERT_TRUE(cJSON_Compare(a, b, false));
+
+    cJSON_Delete(a);
+    cJSON_Delete(b);
+}
+
 static void cjson_compare_should_compare_objects(void)
 {
     TEST_ASSERT_TRUE(compare_from_string("{}", "{}", true));
@@ -202,6 +233,7 @@ int CJSON_CDECL main(void)
     RUN_TEST(cjson_compare_should_compare_strings);
     RUN_TEST(cjson_compare_should_compare_raw);
     RUN_TEST(cjson_compare_should_compare_arrays);
+    RUN_TEST(cjson_compare_should_not_recurse_exponentially);
     RUN_TEST(cjson_compare_should_compare_objects);
 
     return UNITY_END();
