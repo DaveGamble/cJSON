@@ -1318,6 +1318,291 @@ CJSON_PUBLIC(void) cJSONUtils_SortObjectCaseSensitive(cJSON * const object)
     sort_object(object, true);
 }
 
+static cJSON *merge_patch(cJSON *target, const cJSON * const patch, const cJSON_bool case_sensitive);
+
+/* Indexed lookup for merge_patch on large objects.
+ *
+ * The straightforward implementation below detaches every patch member
+ * with a linear scan of the target object, so merging a patch with m
+ * members into a target with n members costs O(n * m) key comparisons.
+ * An attacker who controls both documents (for example a JSON Merge
+ * Patch, RFC 7396, applied to a stored document) can force quadratic
+ * CPU with a few hundred kilobytes of JSON by listing the patch members
+ * in reverse order. The helpers below index the target members once
+ * (sorted pointer array, O(n log n)) and then resolve every patch
+ * member with a binary search, without changing the result: members
+ * are still processed in patch order, duplicate keys still resolve to
+ * the first remaining match in document order (target duplicates first,
+ * then replacements added by earlier patch members, exactly like the
+ * linear scan), and replaced members still move to the end. */
+typedef struct
+{
+    char *key; /* borrowed member name, only read before any mutation */
+    cJSON *node; /* NULL for patch entries, which are never detached */
+    size_t index;
+} merge_patch_entry;
+
+typedef struct
+{
+    char *key; /* owned copy, see merge_patch_indexed */
+    const char *source_key;
+    size_t cursor; /* next unconsumed entry in the sorted target array */
+    size_t end; /* end of this key's range in the sorted target array */
+    size_t queue_head; /* replacements added by earlier patch members */
+    size_t queue_tail;
+} merge_patch_key;
+
+typedef struct
+{
+    cJSON *node;
+    size_t next;
+} merge_patch_queued;
+
+static void merge_patch_sort_entries(merge_patch_entry *entries, merge_patch_entry *temporary, size_t low, size_t high, const cJSON_bool case_sensitive)
+{
+    size_t middle = 0;
+    size_t left = 0;
+    size_t right = 0;
+    size_t out = 0;
+
+    if (high - low < 2)
+    {
+        return;
+    }
+    middle = low + (high - low) / 2;
+    merge_patch_sort_entries(entries, temporary, low, middle, case_sensitive);
+    merge_patch_sort_entries(entries, temporary, middle, high, case_sensitive);
+
+    left = low;
+    right = middle;
+    out = low;
+    while ((left < middle) && (right < high))
+    {
+        int diff = compare_strings((const unsigned char*)entries[left].key, (const unsigned char*)entries[right].key, case_sensitive);
+        if ((diff < 0) || ((diff == 0) && (entries[left].index < entries[right].index)))
+        {
+            temporary[out++] = entries[left++];
+        }
+        else
+        {
+            temporary[out++] = entries[right++];
+        }
+    }
+    while (left < middle)
+    {
+        temporary[out++] = entries[left++];
+    }
+    while (right < high)
+    {
+        temporary[out++] = entries[right++];
+    }
+    for (out = low; out < high; out++)
+    {
+        entries[out] = temporary[out];
+    }
+}
+
+/* group sorted entries into unique keys; returns the number of keys */
+static size_t merge_patch_build_keys(const merge_patch_entry *entries, size_t count, merge_patch_key *keys, const cJSON_bool case_sensitive, size_t queue_none)
+{
+    size_t key_count = 0;
+    size_t i = 0;
+
+    for (i = 0; i < count; i++)
+    {
+        if ((key_count == 0) || (compare_strings((const unsigned char*)keys[key_count - 1].source_key, (const unsigned char*)entries[i].key, case_sensitive) != 0))
+        {
+            keys[key_count].key = NULL;
+            keys[key_count].source_key = entries[i].key;
+            keys[key_count].cursor = i;
+            keys[key_count].queue_head = queue_none;
+            keys[key_count].queue_tail = queue_none;
+            key_count++;
+        }
+        keys[key_count - 1].end = i + 1;
+    }
+
+    return key_count;
+}
+
+/* binary search; returns key_count if the key is not present */
+static size_t merge_patch_find_key(const merge_patch_key *keys, size_t key_count, const char *key, const cJSON_bool case_sensitive)
+{
+    size_t low = 0;
+    size_t high = key_count;
+
+    while (low < high)
+    {
+        size_t middle = low + (high - low) / 2;
+        int diff = compare_strings((const unsigned char*)keys[middle].key, (const unsigned char*)key, case_sensitive);
+        if (diff < 0)
+        {
+            low = middle + 1;
+        }
+        else if (diff > 0)
+        {
+            high = middle;
+        }
+        else
+        {
+            return middle;
+        }
+    }
+
+    return key_count;
+}
+
+/* Returns 1 if the merge was performed, 0 if the caller should fall
+ * back to the linear implementation (allocation failure, before any
+ * mutation), and -1 on a fatal merge failure (caller deletes target). */
+static int merge_patch_indexed(cJSON *target, const cJSON * const patch, const cJSON_bool case_sensitive, size_t target_count, size_t patch_count)
+{
+    merge_patch_entry *target_entries = NULL;
+    merge_patch_entry *patch_entries = NULL;
+    merge_patch_entry *temporary = NULL;
+    merge_patch_key *target_keys = NULL;
+    merge_patch_key *patch_keys = NULL;
+    merge_patch_queued *queue = NULL;
+    size_t target_key_count = 0;
+    size_t patch_key_count = 0;
+    size_t target_keys_copied = 0;
+    size_t patch_keys_copied = 0;
+    size_t queue_used = 0;
+    size_t i = 0;
+    const cJSON *patch_child = NULL;
+    cJSON *child = NULL;
+    int status = 0;
+
+    target_entries = (merge_patch_entry*)cJSON_malloc(target_count * sizeof(merge_patch_entry));
+    patch_entries = (merge_patch_entry*)cJSON_malloc(patch_count * sizeof(merge_patch_entry));
+    temporary = (merge_patch_entry*)cJSON_malloc((target_count > patch_count ? target_count : patch_count) * sizeof(merge_patch_entry));
+    target_keys = (merge_patch_key*)cJSON_malloc(target_count * sizeof(merge_patch_key));
+    patch_keys = (merge_patch_key*)cJSON_malloc(patch_count * sizeof(merge_patch_key));
+    queue = (merge_patch_queued*)cJSON_malloc(patch_count * sizeof(merge_patch_queued));
+    if ((target_entries == NULL) || (patch_entries == NULL) || (temporary == NULL) || (target_keys == NULL) || (patch_keys == NULL) || (queue == NULL))
+    {
+        goto cleanup;
+    }
+
+    for (child = target->child, i = 0; child != NULL; child = child->next, i++)
+    {
+        target_entries[i].key = child->string;
+        target_entries[i].node = child;
+        target_entries[i].index = i;
+    }
+    for (patch_child = patch->child, i = 0; patch_child != NULL; patch_child = patch_child->next, i++)
+    {
+        patch_entries[i].key = patch_child->string;
+        patch_entries[i].node = NULL;
+        patch_entries[i].index = i;
+    }
+    merge_patch_sort_entries(target_entries, temporary, 0, target_count, case_sensitive);
+    merge_patch_sort_entries(patch_entries, temporary, 0, patch_count, case_sensitive);
+    target_key_count = merge_patch_build_keys(target_entries, target_count, target_keys, case_sensitive, patch_count);
+    patch_key_count = merge_patch_build_keys(patch_entries, patch_count, patch_keys, case_sensitive, patch_count);
+
+    /* The index must own its key strings: merging frees the original
+     * member names (deleted members, and replaced members whose name
+     * is replaced by the patch member name in AddItemToObject). */
+    for (i = 0; i < target_key_count; i++)
+    {
+        char *copy = (char*)cJSONUtils_strdup((const unsigned char*)target_keys[i].source_key);
+        if (copy == NULL)
+        {
+            goto cleanup;
+        }
+        target_keys[i].key = copy;
+        target_keys_copied++;
+    }
+    for (i = 0; i < patch_key_count; i++)
+    {
+        char *copy = (char*)cJSONUtils_strdup((const unsigned char*)patch_keys[i].source_key);
+        if (copy == NULL)
+        {
+            goto cleanup;
+        }
+        patch_keys[i].key = copy;
+        patch_keys_copied++;
+    }
+
+    for (patch_child = patch->child; patch_child != NULL; patch_child = patch_child->next)
+    {
+        size_t patch_key = merge_patch_find_key(patch_keys, patch_key_count, patch_child->string, case_sensitive);
+        size_t target_key = merge_patch_find_key(target_keys, target_key_count, patch_child->string, case_sensitive);
+        cJSON *replace_me = NULL;
+        cJSON *replacement = NULL;
+
+        if ((target_key < target_key_count) && (target_keys[target_key].cursor < target_keys[target_key].end))
+        {
+            replace_me = target_entries[target_keys[target_key].cursor++].node;
+            replace_me = cJSON_DetachItemViaPointer(target, replace_me);
+        }
+        else if ((patch_key < patch_key_count) && (patch_keys[patch_key].queue_head != patch_count))
+        {
+            size_t queued = patch_keys[patch_key].queue_head;
+            patch_keys[patch_key].queue_head = queue[queued].next;
+            if (patch_keys[patch_key].queue_head == patch_count)
+            {
+                patch_keys[patch_key].queue_tail = patch_count;
+            }
+            replace_me = cJSON_DetachItemViaPointer(target, queue[queued].node);
+        }
+
+        if (cJSON_IsNull(patch_child))
+        {
+            /* NULL is the indicator to remove a value, see RFC7396 */
+            cJSON_Delete(replace_me);
+            continue;
+        }
+
+        replacement = merge_patch(replace_me, patch_child, case_sensitive);
+        if (replacement == NULL)
+        {
+            status = -1;
+            goto cleanup;
+        }
+        if (!cJSON_AddItemToObject(target, patch_child->string, replacement))
+        {
+            cJSON_Delete(replacement);
+            continue;
+        }
+        if (patch_key < patch_key_count)
+        {
+            queue[queue_used].node = replacement;
+            queue[queue_used].next = patch_count;
+            if (patch_keys[patch_key].queue_tail == patch_count)
+            {
+                patch_keys[patch_key].queue_head = queue_used;
+            }
+            else
+            {
+                queue[patch_keys[patch_key].queue_tail].next = queue_used;
+            }
+            patch_keys[patch_key].queue_tail = queue_used;
+            queue_used++;
+        }
+    }
+    status = 1;
+
+cleanup:
+    for (i = 0; i < target_keys_copied; i++)
+    {
+        cJSON_free(target_keys[i].key);
+    }
+    for (i = 0; i < patch_keys_copied; i++)
+    {
+        cJSON_free(patch_keys[i].key);
+    }
+    cJSON_free(target_entries);
+    cJSON_free(patch_entries);
+    cJSON_free(temporary);
+    cJSON_free(target_keys);
+    cJSON_free(patch_keys);
+    cJSON_free(queue);
+
+    return status;
+}
+
 static cJSON *merge_patch(cJSON *target, const cJSON * const patch, const cJSON_bool case_sensitive)
 {
     cJSON *patch_child = NULL;
@@ -1337,6 +1622,56 @@ static cJSON *merge_patch(cJSON *target, const cJSON * const patch, const cJSON_
     {
         cJSON_Delete(target);
         target = cJSON_CreateObject();
+    }
+
+    /* Use the indexed lookup when the linear scans below would be
+     * quadratic in practice. Keyless members and lists without valid
+     * prev links (not produced by the parser or the Add functions)
+     * keep the original behaviour. */
+    {
+        size_t target_count = 0;
+        size_t patch_count = 0;
+        cJSON_bool indexable = true;
+        cJSON *child = NULL;
+        cJSON *previous = NULL;
+        const cJSON *member = NULL;
+
+        for (child = target->child; child != NULL; child = child->next)
+        {
+            if ((child->string == NULL) || ((previous != NULL) && (child->prev != previous)))
+            {
+                indexable = false;
+            }
+            previous = child;
+            target_count++;
+        }
+        if ((target->child != NULL) && (target->child->prev != previous))
+        {
+            indexable = false;
+        }
+        for (member = patch->child; member != NULL; member = member->next)
+        {
+            if (member->string == NULL)
+            {
+                indexable = false;
+            }
+            patch_count++;
+        }
+
+        if (indexable && (target_count > 0) && (patch_count > 0) && (target_count > 4096 / patch_count))
+        {
+            int indexed = merge_patch_indexed(target, patch, case_sensitive, target_count, patch_count);
+            if (indexed > 0)
+            {
+                return target;
+            }
+            if (indexed < 0)
+            {
+                cJSON_Delete(target);
+                return NULL;
+            }
+            /* allocation failure: fall through to the linear merge */
+        }
     }
 
     patch_child = patch->child;
