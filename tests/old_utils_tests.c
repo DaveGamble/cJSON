@@ -222,6 +222,51 @@ static void merge_patch_should_not_read_freed_memory_when_patch_is_subtree(void)
     cJSON_Delete(result);
 }
 
+static void merge_patch_large_reverse_order_tests(void)
+{
+    /* Large merge with the patch members in reverse order: exercises the
+     * indexed lookup path in merge_patch(). Every member is replaced, so
+     * the result must list the members in patch order (replaced members
+     * move to the end) with the patched values. */
+    const int count = 128;
+    int i = 0;
+    char key[16];
+    cJSON *target = cJSON_CreateObject();
+    cJSON *patch = cJSON_CreateObject();
+    cJSON *child = NULL;
+
+    TEST_ASSERT_NOT_NULL(target);
+    TEST_ASSERT_NOT_NULL(patch);
+
+    for (i = 0; i < count; i++)
+    {
+        sprintf(key, "k%03d", i);
+        cJSON_AddNumberToObject(target, key, i);
+    }
+    for (i = count - 1; i >= 0; i--)
+    {
+        sprintf(key, "k%03d", i);
+        cJSON_AddNumberToObject(patch, key, i + count);
+    }
+
+    target = cJSONUtils_MergePatch(target, patch);
+    TEST_ASSERT_NOT_NULL(target);
+    TEST_ASSERT_EQUAL_INT(count, cJSON_GetArraySize(target));
+
+    child = target->child;
+    for (i = count - 1; (i >= 0) && (child != NULL); i--)
+    {
+        sprintf(key, "k%03d", i);
+        TEST_ASSERT_EQUAL_STRING(key, child->string);
+        TEST_ASSERT_EQUAL_INT(i + count, child->valueint);
+        child = child->next;
+    }
+    TEST_ASSERT_NULL(child);
+
+    cJSON_Delete(target);
+    cJSON_Delete(patch);
+}
+
 static void generate_merge_tests(void)
 {
     size_t i = 0;
@@ -253,6 +298,7 @@ int main(void)
     RUN_TEST(sort_tests);
     RUN_TEST(merge_tests);
     RUN_TEST(merge_patch_should_not_read_freed_memory_when_patch_is_subtree);
+    RUN_TEST(merge_patch_large_reverse_order_tests);
     RUN_TEST(generate_merge_tests);
 
     return UNITY_END();
